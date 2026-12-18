@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>야외 토마토 표현형 · 열매 자동 분석기</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">🍅</span>
+      <div>
+        <h1>토마토 표현형 · 열매 자동 분석기</h1>
+        <p class="subtitle">ColorChecker 125mm 규격 환산 · 2단계 조명 보정 · 잎/열매 분석 및 수동 보정</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <label class="btn btn-primary" for="fileInput">
+        <span>📷 사진 업로드 (다중 선택)</span>
+        <input id="fileInput" type="file" accept="image/*" multiple hidden />
+      </label>
+      <button id="btnExportCsv" class="btn btn-success" disabled>📊 CSV 다운로드</button>
+      <button id="btnExportImg" class="btn btn-outline" disabled>🖼️ 검수 이미지 저장</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Sidebar: Photo Queue & Label Info -->
+    <aside class="sidebar-left">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>업로드된 사진 (<span id="photoCount">0</span>)</h2>
+          <button id="btnAnalyzeAll" class="btn btn-xs btn-primary" disabled>전체 분석</button>
+        </div>
+        <div id="dropZone" class="drop-zone">
+          <p>여기에 토마토 사진을 드래그하거나<br /><strong>사진 업로드</strong> 버튼을 누르세요</p>
+          <span class="hint">세로/가로 자동 회전 · JPG, PNG 지원</span>
+        </div>
+        <ul id="photoList" class="photo-list"></ul>
+      </section>
+
+      <section class="panel" id="labelPanel" style="display:none;">
+        <div class="panel-header">
+          <h2>라벨 & 파일명 설정</h2>
+        </div>
+        <div class="label-preview-box">
+          <canvas id="labelCanvas"></canvas>
+          <canvas id="caseCanvas"></canvas>
+        </div>
+        <div class="form-grid">
+          <label>라벨명 (직접 수정 가능)
+            <input type="text" id="inputLabel" placeholder="예: 품종A" />
+          </label>
+          <label>촬영 날짜 (8자리)
+            <input type="text" id="inputDate" placeholder="20260625" maxlength="12" />
+          </label>
+          <div class="computed-name">
+            저장 이름: <strong id="computedSaveName">-</strong>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Center: Interactive Canvas & Human Adjustment Toolbar -->
+    <section class="workspace">
+      <div class="toolbar">
+        <div class="tool-group" role="group" aria-label="편집 도구">
+          <button class="tool-btn active" data-mode="select" title="열매 선택/이동/크기조절">🖱️ 선택/이동</button>
+          <button class="tool-btn" data-mode="add" title="클릭/드래그로 열매 추가">➕ 열매 추가</button>
+          <button class="tool-btn" data-mode="delete" title="클릭하여 열매 삭제">🗑️ 열매 삭제</button>
+        </div>
+        <div class="tool-group">
+          <label class="toggle"><input type="checkbox" id="chkCorrected" checked /> 보정 이미지</label>
+          <label class="toggle"><input type="checkbox" id="chkLeafMask" checked /> 잎 마스크</label>
+          <label class="toggle"><input type="checkbox" id="chkFruits" checked /> 열매 마커</label>
+          <label class="toggle"><input type="checkbox" id="chkBoxes" checked /> 차트/ROI</label>
+        </div>
+        <div class="tool-group">
+          <button id="btnReanalyze" class="btn btn-sm btn-primary" disabled>🔄 재분석</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage" id="canvasStage">
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon">🌿🍅</div>
+          <h3>분석할 토마토 사진을 업로드해 주세요</h3>
+          <p>오른쪽 컬러차트(125mm)를 자동 인식해 실제 크기(cm)와 조명을 보정하고,<br />잎 표현형과 토마토 열매 개수·RGB를 추출한 뒤 직접 미세 조정할 수 있습니다.</p>
+        </div>
+        <canvas id="mainCanvas"></canvas>
+      </div>
+
+      <div class="status-bar">
+        <span id="statusText">대기 중</span>
+        <span id="selectedFruitInfo" class="selected-fruit-info"></span>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Parameters & Measurements -->
+    <aside class="sidebar-right">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>측정 결과 요약</h2>
+          <span id="unitBadge" class="badge">-</span>
+        </div>
+        <div class="metrics-grid" id="metricsGrid">
+          <div class="metric-card accent">
+            <span class="metric-label">열매 개수</span>
+            <strong class="metric-value" id="mFruitCount">-</strong>
+          </div>
+          <div class="metric-card accent">
+            <span class="metric-label">열매 평균 RGB</span>
+            <strong class="metric-value small" id="mFruitRgb">-</strong>
+            <span class="color-swatch" id="swatchFruit"></span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">키 (Height)</span>
+            <strong class="metric-value" id="mHeight">-</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">폭 (Width)</span>
+            <strong class="metric-value" id="mWidth">-</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">식물 면적</span>
+            <strong class="metric-value" id="mArea">-</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">외곽 부피 면적</span>
+            <strong class="metric-value" id="mHull">-</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">잎 Hue 중앙값</span>
+            <strong class="metric-value" id="mHue">-</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">잎 보정 RGB</span>
+            <strong class="metric-value small" id="mLeafRgb">-</strong>
+            <span class="color-swatch" id="swatchLeaf"></span>
+          </div>
+        </div>
+        <div class="gain-info" id="gainInfo">Gain R/G/B: - | 1px: -</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>파라미터 조정 (실시간 반영)</h2>
+          <button id="btnResetParams" class="btn btn-xs btn-outline">초기화</button>
+        </div>
+        <div class="params-list">
+          <div class="param-item">
+            <div class="param-head"><span>조명 보정 강도</span><strong id="valStrength">70%</strong></div>
+            <input type="range" id="paramStrength" min="0" max="100" value="70" />
+          </div>
+          <div class="param-item">
+            <div class="param-head"><span>열매 붉은기 (LAB a* ≥)</span><strong id="valFruitA">142</strong></div>
+            <input type="range" id="paramFruitA" min="125" max="175" value="142" />
+          </div>
+          <div class="param-item">
+            <div class="param-head"><span>열매 최소 채도 (HSV S ≥)</span><strong id="valFruitS">65</strong></div>
+            <input type="range" id="paramFruitS" min="20" max="150" value="65" />
+          </div>
+          <div class="param-item">
+            <div class="param-head"><span>열매 최소 크기 (px²)</span><strong id="valFruitMinArea">80</strong></div>
+            <input type="range" id="paramFruitMinArea" min="15" max="800" step="5" value="80" />
+          </div>
+          <div class="param-item">
+            <div class="param-head"><span>잎 LAB a* 상한 (&lt;)</span><strong id="valLeafA">118</strong></div>
+            <input type="range" id="paramLeafA" min="100" max="130" value="118" />
+          </div>
+          <div class="param-item">
+            <div class="param-head"><span>잎 LAB b* 하한 (&gt;)</span><strong id="valLeafB">135</strong></div>
+            <input type="range" id="paramLeafB" min="120" max="155" value="135" />
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>검출된 열매 목록 (<span id="fruitListCount">0</span>)</h2>
+        </div>
+        <div id="fruitList" class="fruit-list">
+          <p class="hint">사진을 분석하면 열매별 크기와 보정 RGB가 표시됩니다.</p>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script defer src="analyzer.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
